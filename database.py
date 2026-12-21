@@ -1,14 +1,25 @@
 import sqlite3
-from typing import Optional
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator, Optional
 
-DB_PATH = "patients.db"
+BASE_DIR = Path(__file__).resolve().parent
+DB_PATH = str(BASE_DIR / "patients.db")
 
 
-def get_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
-    """Create and return a SQLite database connection with row factory enabled."""
+@contextmanager
+def get_connection(db_path: Optional[str] = None) -> Iterator[sqlite3.Connection]:
+    """Yield a SQLite connection that commits on success and always closes."""
     conn = sqlite3.connect(db_path or DB_PATH)
     conn.row_factory = sqlite3.Row
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def init_db(db_path: Optional[str] = None) -> None:
@@ -26,7 +37,6 @@ def init_db(db_path: Optional[str] = None) -> None:
             )
             """
         )
-        conn.commit()
 
 
 def insert_patient(patient: dict, db_path: Optional[str] = None) -> dict:
@@ -39,7 +49,6 @@ def insert_patient(patient: dict, db_path: Optional[str] = None) -> dict:
             """,
             patient,
         )
-        conn.commit()
     return patient
 
 
@@ -56,14 +65,14 @@ def get_all_patients(db_path: Optional[str] = None) -> list[dict]:
 
 
 def get_patient_by_id(patient_id: str, db_path: Optional[str] = None) -> Optional[dict]:
-    """Search for a single patient by their unique patient_id."""
+    """Search for a single patient by their unique patient_id (case-insensitive)."""
     with get_connection(db_path) as conn:
         row = conn.execute(
             """
             SELECT patient_id, name, age, gender, mobile_number, blood_group
             FROM patients
-            WHERE patient_id = ?
+            WHERE UPPER(patient_id) = UPPER(?)
             """,
-            (patient_id,),
+            (patient_id.strip(),),
         ).fetchone()
     return dict(row) if row else None

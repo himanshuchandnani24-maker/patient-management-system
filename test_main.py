@@ -1,4 +1,5 @@
 import re
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,9 +21,9 @@ def test_register_patient_success(client):
     payload = {
         "name": "Aarav Sharma",
         "age": 28,
-        "gender": "Male",
+        "gender": "male",
         "mobile_number": "9876543210",
-        "blood_group": "O+",
+        "blood_group": "o+",
     }
     response = client.post("/patients", json=payload)
 
@@ -64,7 +65,7 @@ def test_get_all_patients(client):
     assert {item["name"] for item in data} == {"Priya Nair", "Rohan Verma"}
 
 
-def test_get_patient_by_id_found(client):
+def test_get_patient_by_id_found_and_case_insensitive(client):
     created = client.post(
         "/patients",
         json={
@@ -76,15 +77,54 @@ def test_get_patient_by_id_found(client):
         },
     ).json()
 
+    # Exact match
     response = client.get(f"/patients/{created['patient_id']}")
     assert response.status_code == 200
     assert response.json() == created
+
+    # Case-insensitive match
+    lower_response = client.get(f"/patients/{created['patient_id'].lower()}")
+    assert lower_response.status_code == 200
+    assert lower_response.json() == created
 
 
 def test_get_patient_by_id_not_found(client):
     response = client.get("/patients/PAT-00000000")
     assert response.status_code == 404
     assert response.json()["detail"] == "Patient with ID 'PAT-00000000' not found"
+
+
+def test_duplicate_patient_id_handled_gracefully(client, monkeypatch):
+    fixed_uuid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    monkeypatch.setattr(uuid, "uuid4", lambda: fixed_uuid)
+
+    payload = {
+        "name": "Aarav Sharma",
+        "age": 28,
+        "gender": "Male",
+        "mobile_number": "9876543210",
+        "blood_group": "O+",
+    }
+    first = client.post("/patients", json=payload)
+    assert first.status_code == 201
+
+    second = client.post("/patients", json=payload)
+    assert second.status_code == 409
+    assert "unique patient ID" in second.json()["detail"]
+
+
+def test_malformed_json_error_identifies_body(client):
+    response = client.post(
+        "/patients",
+        content='{"name": "Aarav", ',
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422
+    body = response.json()
+    assert body["detail"] == "Validation failed"
+    assert body["errors"] == [
+        {"field": "body", "message": "Malformed JSON in request body"}
+    ]
 
 
 @pytest.mark.parametrize(
@@ -102,6 +142,28 @@ def test_get_patient_by_id_not_found(client):
             "name": "Test User",
             "age": 30,
             "gender": "",
+            "mobile_number": "9876543210",
+            "blood_group": "O+",
+        },
+        # Invalid names (numbers-only, too short, too long)
+        {
+            "name": "123456",
+            "age": 30,
+            "gender": "Male",
+            "mobile_number": "9876543210",
+            "blood_group": "O+",
+        },
+        {
+            "name": "A",
+            "age": 30,
+            "gender": "Male",
+            "mobile_number": "9876543210",
+            "blood_group": "O+",
+        },
+        {
+            "name": "A" * 101,
+            "age": 30,
+            "gender": "Male",
             "mobile_number": "9876543210",
             "blood_group": "O+",
         },
@@ -134,7 +196,15 @@ def test_get_patient_by_id_not_found(client):
             "mobile_number": "9876543210",
             "blood_group": "O+",
         },
-        # Invalid mobile numbers (less than 10 digits, more than 10, letters)
+        # Invalid gender
+        {
+            "name": "Test User",
+            "age": 30,
+            "gender": "Unknown",
+            "mobile_number": "9876543210",
+            "blood_group": "O+",
+        },
+        # Invalid mobile numbers (length, letters, non-English digits, superscripts, all zeros)
         {
             "name": "Test User",
             "age": 30,
@@ -156,6 +226,27 @@ def test_get_patient_by_id_not_found(client):
             "mobile_number": "98765abc10",
             "blood_group": "O+",
         },
+        {
+            "name": "Test User",
+            "age": 30,
+            "gender": "Male",
+            "mobile_number": "١٢٣٤٥٦٧٨٩٠",
+            "blood_group": "O+",
+        },
+        {
+            "name": "Test User",
+            "age": 30,
+            "gender": "Male",
+            "mobile_number": "987654321²",
+            "blood_group": "O+",
+        },
+        {
+            "name": "Test User",
+            "age": 30,
+            "gender": "Male",
+            "mobile_number": "0000000000",
+            "blood_group": "O+",
+        },
         # Invalid blood group
         {
             "name": "Test User",
@@ -163,6 +254,22 @@ def test_get_patient_by_id_not_found(client):
             "gender": "Male",
             "mobile_number": "9876543210",
             "blood_group": "XYZ",
+        },
+        # Missing mandatory field
+        {
+            "name": "Test User",
+            "gender": "Male",
+            "mobile_number": "9876543210",
+            "blood_group": "O+",
+        },
+        # Unexpected extra field
+        {
+            "name": "Test User",
+            "age": 30,
+            "gender": "Male",
+            "mobile_number": "9876543210",
+            "blood_group": "O+",
+            "extra_field": "not_allowed",
         },
     ],
 )

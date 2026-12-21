@@ -1,10 +1,15 @@
-from pydantic import BaseModel, StrictInt, field_validator
+import re
+
+from pydantic import BaseModel, ConfigDict, StrictInt, field_validator
 
 VALID_BLOOD_GROUPS = {"A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"}
+VALID_GENDERS = {"male": "Male", "female": "Female", "other": "Other"}
 
 
 class PatientCreate(BaseModel):
     """Schema for validating incoming patient registration requests."""
+
+    model_config = ConfigDict(extra="forbid")
 
     name: str
     age: StrictInt
@@ -21,6 +26,16 @@ class PatientCreate(BaseModel):
             raise ValueError("Field cannot be empty")
         return cleaned
 
+    @field_validator("name")
+    @classmethod
+    def check_valid_name(cls, value: str) -> str:
+        """Ensure name is 2-100 characters and contains alphabetic characters."""
+        if len(value) < 2 or len(value) > 100:
+            raise ValueError("Name must be between 2 and 100 characters")
+        if not any(ch.isalpha() for ch in value):
+            raise ValueError("Name must contain alphabetic characters")
+        return value
+
     @field_validator("age")
     @classmethod
     def check_valid_age(cls, value: int) -> int:
@@ -29,12 +44,23 @@ class PatientCreate(BaseModel):
             raise ValueError("Age must be an integer between 0 and 120")
         return value
 
+    @field_validator("gender")
+    @classmethod
+    def check_valid_gender(cls, value: str) -> str:
+        """Ensure gender is Male, Female, or Other (case-insensitive)."""
+        normalized = VALID_GENDERS.get(value.lower())
+        if normalized is None:
+            raise ValueError("Gender must be one of: Male, Female, Other")
+        return normalized
+
     @field_validator("mobile_number")
     @classmethod
     def check_mobile_number(cls, value: str) -> str:
-        """Ensure mobile number contains exactly 10 digits."""
-        if not (value.isdigit() and len(value) == 10):
-            raise ValueError("Mobile number must contain exactly 10 digits")
+        """Ensure mobile number has exactly 10 ASCII digits and is not all zeros."""
+        if not re.fullmatch(r"[0-9]{10}", value):
+            raise ValueError("Mobile number must contain exactly 10 ASCII digits (0-9)")
+        if value == "0000000000":
+            raise ValueError("Mobile number cannot be all zeros")
         return value
 
     @field_validator("blood_group")
@@ -58,3 +84,23 @@ class PatientResponse(BaseModel):
     gender: str
     mobile_number: str
     blood_group: str
+
+
+class ValidationErrorItem(BaseModel):
+    """Schema for a single field validation error."""
+
+    field: str
+    message: str
+
+
+class ValidationErrorResponse(BaseModel):
+    """Schema for 422 validation error responses in Swagger docs."""
+
+    detail: str
+    errors: list[ValidationErrorItem]
+
+
+class ErrorResponse(BaseModel):
+    """Schema for standard error responses (e.g., 404, 409) in Swagger docs."""
+
+    detail: str

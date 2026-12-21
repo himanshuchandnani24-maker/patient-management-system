@@ -1,3 +1,4 @@
+import sqlite3
 import uuid
 from contextlib import asynccontextmanager
 
@@ -6,7 +7,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 import database
-from models import PatientCreate, PatientResponse
+from models import (
+    ErrorResponse,
+    PatientCreate,
+    PatientResponse,
+    ValidationErrorResponse,
+)
+
+MAX_ID_RETRIES = 3
 
 
 @asynccontextmanager
@@ -28,11 +36,16 @@ app = FastAPI(
 async def validation_exception_handler(
     _: Request, exc: RequestValidationError
 ) -> JSONResponse:
-    """Return clean, readable error messages for invalid input payloads."""
+    """Return clean, readable error messages for invalid payloads or malformed JSON."""
     errors = []
     for err in exc.errors():
-        field = ".".join(str(loc) for loc in err["loc"] if loc != "body")
-        errors.append({"field": field or "body", "message": err["msg"]})
+        if err.get("type") == "json_invalid":
+            errors.append(
+                {"field": "body", "message": "Malformed JSON in request body"}
+            )
+        else:
+            field = ".".join(str(loc) for loc in err["loc"] if loc != "body")
+            errors.append({"field": field or "body", "message": err["msg"]})
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={"detail": "Validation failed", "errors": errors},
@@ -44,19 +57,32 @@ async def validation_exception_handler(
     response_model=PatientResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Register a new patient",
+    responses={
+        422: {"model": ValidationErrorResponse, "description": "Validation Error"},
+        409: {"model": ErrorResponse, "description": "Duplicate Patient ID"},
+    },
 )
 def register_patient(payload: PatientCreate) -> dict:
     """Validate patient details, generate a unique patient ID, and save to SQLite."""
-    patient_id = f"PAT-{uuid.uuid4().hex[:8].upper()}"
-    patient_record = {
-        "patient_id": patient_id,
-        "name": payload.name,
-        "age": payload.age,
-        "gender": payload.gender,
-        "mobile_number": payload.mobile_number,
-        "blood_group": payload.blood_group,
-    }
-    return database.insert_patient(patient_record)
+    for _ in range(MAX_ID_RETRIES):
+        patient_id = f"PAT-{uuid.uuid4().hex[:8].upper()}"
+        patient_record = {
+            "patient_id": patient_id,
+            "name": payload.name,
+            "age": payload.age,
+            "gender": payload.gender,
+            "mobile_number": payload.mobile_number,
+            "blood_group": payload.blood_group,
+        }
+        try:
+            return database.insert_patient(patient_record)
+        except sqlite3.IntegrityError:
+            continue
+
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="Could not generate a unique patient ID. Please try again.",
+    )
 
 
 @app.get(
@@ -75,6 +101,9 @@ def list_patients() -> list[dict]:
     response_model=PatientResponse,
     status_code=status.HTTP_200_OK,
     summary="Search for a patient by ID",
+    responses={
+        404: {"model": ErrorResponse, "description": "Patient not found"},
+    },
 )
 def get_patient(patient_id: str) -> dict:
     """Retrieve a single patient using their unique patient ID."""
