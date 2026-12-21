@@ -139,4 +139,4 @@ pytest -v
 ## External Resources & AI Tools Used
 
 - **FastAPI & Pydantic Documentation** for schema validation and OpenAPI/Swagger integration.
-- **AI Coding Assistant (Antigravity / Gemini)** for structuring, code generation, and test drafting.
+- **AI Coding Assistant (claude/chatgpt/Gemini/copliot)** for structuring, code generation, and test drafting.
