@@ -29,11 +29,15 @@ class PatientCreate(BaseModel):
     @field_validator("name")
     @classmethod
     def check_valid_name(cls, value: str) -> str:
-        """Ensure name is 2-100 characters and contains alphabetic characters."""
+        """Ensure name is 2-100 chars, uses valid letters/punctuation, and has no control chars."""
         if len(value) < 2 or len(value) > 100:
             raise ValueError("Name must be between 2 and 100 characters")
-        if not any(ch.isalpha() for ch in value):
-            raise ValueError("Name must contain alphabetic characters")
+        if not re.fullmatch(r"[A-Za-z .'-]+", value) or not any(
+            ch.isalpha() for ch in value
+        ):
+            raise ValueError(
+                "Name may only contain letters, spaces, periods, hyphens, and apostrophes"
+            )
         return value
 
     @field_validator("age")
@@ -101,6 +105,6 @@ class ValidationErrorResponse(BaseModel):
 
 
 class ErrorResponse(BaseModel):
-    """Schema for standard error responses (e.g., 404, 409) in Swagger docs."""
+    """Schema for standard error responses (e.g., 404, 503) in Swagger docs."""
 
     detail: str

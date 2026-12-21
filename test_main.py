@@ -109,7 +109,7 @@ def test_duplicate_patient_id_handled_gracefully(client, monkeypatch):
     assert first.status_code == 201
 
     second = client.post("/patients", json=payload)
-    assert second.status_code == 409
+    assert second.status_code == 503
     assert "unique patient ID" in second.json()["detail"]
 
 
@@ -145,9 +145,23 @@ def test_malformed_json_error_identifies_body(client):
             "mobile_number": "9876543210",
             "blood_group": "O+",
         },
-        # Invalid names (numbers-only, too short, too long)
+        # Invalid names (numbers-only, too short, too long, control chars, symbols)
         {
             "name": "123456",
+            "age": 30,
+            "gender": "Male",
+            "mobile_number": "9876543210",
+            "blood_group": "O+",
+        },
+        {
+            "name": "A\u0000B",
+            "age": 30,
+            "gender": "Male",
+            "mobile_number": "9876543210",
+            "blood_group": "O+",
+        },
+        {
+            "name": "a@#$",
             "age": 30,
             "gender": "Male",
             "mobile_number": "9876543210",

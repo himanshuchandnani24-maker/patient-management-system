@@ -59,7 +59,7 @@ async def validation_exception_handler(
     summary="Register a new patient",
     responses={
         422: {"model": ValidationErrorResponse, "description": "Validation Error"},
-        409: {"model": ErrorResponse, "description": "Duplicate Patient ID"},
+        503: {"model": ErrorResponse, "description": "Service Unavailable"},
     },
 )
 def register_patient(payload: PatientCreate) -> dict:
@@ -80,7 +80,7 @@ def register_patient(payload: PatientCreate) -> dict:
             continue
 
     raise HTTPException(
-        status_code=status.HTTP_409_CONFLICT,
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
         detail="Could not generate a unique patient ID. Please try again.",
     )
 
@@ -103,6 +103,7 @@ def list_patients() -> list[dict]:
     summary="Search for a patient by ID",
     responses={
         404: {"model": ErrorResponse, "description": "Patient not found"},
+        422: {"model": ValidationErrorResponse, "description": "Validation Error"},
     },
 )
 def get_patient(patient_id: str) -> dict:
