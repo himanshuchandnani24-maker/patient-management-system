@@ -37,6 +37,20 @@ def test_register_patient_success(client):
     assert data["blood_group"] == "O+"
 
 
+@pytest.mark.parametrize("unicode_name", ["आरव शर्मा", "José"])
+def test_register_patient_unicode_names(client, unicode_name):
+    payload = {
+        "name": unicode_name,
+        "age": 30,
+        "gender": "Male",
+        "mobile_number": "9876543210",
+        "blood_group": "A+",
+    }
+    response = client.post("/patients", json=payload)
+    assert response.status_code == 201
+    assert response.json()["name"] == unicode_name
+
+
 def test_get_all_patients(client):
     patients = [
         {

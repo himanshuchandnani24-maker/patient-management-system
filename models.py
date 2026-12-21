@@ -1,4 +1,5 @@
 import re
+import unicodedata
 
 from pydantic import BaseModel, ConfigDict, StrictInt, field_validator
 
@@ -29,12 +30,14 @@ class PatientCreate(BaseModel):
     @field_validator("name")
     @classmethod
     def check_valid_name(cls, value: str) -> str:
-        """Ensure name is 2-100 chars, uses valid letters/punctuation, and has no control chars."""
+        """Allow letters from any language, spaces and name punctuation."""
         if len(value) < 2 or len(value) > 100:
             raise ValueError("Name must be between 2 and 100 characters")
-        if not re.fullmatch(r"[A-Za-z .'-]+", value) or not any(
-            ch.isalpha() for ch in value
-        ):
+        allowed = all(
+            ch.isalpha() or unicodedata.category(ch).startswith("M") or ch in " .'-’"
+            for ch in value
+        )
+        if not allowed or not any(ch.isalpha() for ch in value):
             raise ValueError(
                 "Name may only contain letters, spaces, periods, hyphens, and apostrophes"
             )
